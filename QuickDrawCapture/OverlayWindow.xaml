@@ -56,6 +56,9 @@
                 <Rectangle Width="1" Fill="#666" Margin="6,2"/>
                 <StackPanel x:Name="Sizes" Orientation="Horizontal"/>
                 <Rectangle Width="1" Fill="#666" Margin="6,2"/>
+                <ToggleButton x:Name="LineBtn" Style="{StaticResource IconStyle}" Template="{StaticResource IconToggle}" Click="Line_Click" ToolTip="Straight line (L) - hold Shift to snap to 45°">
+                    <Line X1="3" Y1="17" X2="17" Y2="3" Stroke="White" StrokeThickness="2.5" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
+                </ToggleButton>
                 <ToggleButton x:Name="EraserBtn" Style="{StaticResource IconStyle}" Template="{StaticResource IconToggle}" Content="&#xE75C;" Click="Eraser_Click" ToolTip="Eraser"/>
                 <Button Style="{StaticResource IconStyle}" Content="&#xE7A7;" Click="Undo_Click" ToolTip="Undo (Ctrl+Z)"/>
                 <Button Style="{StaticResource IconStyle}" Content="&#xE73E;" Foreground="#16B96B" Click="Copy_Click" ToolTip="Copy and close (Esc)"/>

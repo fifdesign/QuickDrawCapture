@@ -59,6 +59,21 @@ namespace QuickDrawCapture
                 SetWindowPos(h, new IntPtr(-1), _bounds.X, _bounds.Y, _bounds.Width, _bounds.Height, 0x0040);
             };
             PreviewKeyDown += OnKey;
+            Ink.PreviewMouseLeftButtonDown += Ink_LineDown;
+            Ink.PreviewMouseMove += Ink_LineMove;
+            Ink.PreviewMouseLeftButtonUp += Ink_LineUp;
+
+            // if a game or another always-on-top window steals the focus, stay on top and take it back (a few times only)
+            int retake = 0;
+            Deactivated += (s, e) =>
+            {
+                if (_done || retake >= 3) return;
+                retake++;
+                var h = new WindowInteropHelper(this).Handle;
+                SetWindowPos(h, new IntPtr(-1), 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0040); // HWND_TOPMOST, no move/size
+                Dispatcher.BeginInvoke(new Action(() => { if (!_done) App.ForceForeground(h); }),
+                    System.Windows.Threading.DispatcherPriority.Background);
+            };
 
             // toolbar: horizontally centred, on the line between middle and lower third
             ContentRendered += (s, e) =>
@@ -105,7 +120,11 @@ namespace QuickDrawCapture
         void ApplyPen()
         {
             bool erase = EraserBtn.IsChecked == true;
-            Ink.EditingMode = erase ? InkCanvasEditingMode.EraseByStroke : InkCanvasEditingMode.Ink;
+            bool line = LineBtn.IsChecked == true && !erase;
+            Ink.EditingMode = erase ? InkCanvasEditingMode.EraseByStroke
+                            : line ? InkCanvasEditingMode.None
+                            : InkCanvasEditingMode.Ink;
+            Ink.Cursor = line ? Cursors.Cross : null;
             var col = (System.Windows.Media.Color)ColorConverter.ConvertFromString(ColorHex[_color]);
             Ink.DefaultDrawingAttributes = new DrawingAttributes
             {
@@ -126,6 +145,54 @@ namespace QuickDrawCapture
             { CopyAndClose(); e.Handled = true; }
             else if (e.Key == Key.Z && Keyboard.Modifiers == ModifierKeys.Control)
             { Undo(); e.Handled = true; }
+            else if (e.Key == Key.L && Keyboard.Modifiers == ModifierKeys.None)
+            { LineBtn.IsChecked = LineBtn.IsChecked != true; EraserBtn.IsChecked = false; ApplyPen(); e.Handled = true; }
+        }
+
+        void Line_Click(object s, RoutedEventArgs e) { EraserBtn.IsChecked = false; ApplyPen(); }
+
+        // ---------- straight line tool: press, drag, release; the line becomes a normal stroke (undo, eraser, crop work) ----------
+        Stroke _lineStroke;
+        Point _lineStart;
+
+        void Ink_LineDown(object s, MouseButtonEventArgs e)
+        {
+            if (Ink.EditingMode != InkCanvasEditingMode.None || LineBtn.IsChecked != true) return;
+            _lineStart = e.GetPosition(Ink);
+            var pts = new StylusPointCollection { new StylusPoint(_lineStart.X, _lineStart.Y), new StylusPoint(_lineStart.X, _lineStart.Y) };
+            var da = Ink.DefaultDrawingAttributes.Clone();
+            da.FitToCurve = false;
+            _lineStroke = new Stroke(pts, da);
+            Ink.Strokes.Add(_lineStroke);
+            Ink.CaptureMouse();
+            e.Handled = true;
+        }
+
+        void Ink_LineMove(object s, MouseEventArgs e)
+        {
+            if (_lineStroke == null) return;
+            var p = SnapLine(_lineStart, e.GetPosition(Ink));
+            _lineStroke.StylusPoints[1] = new StylusPoint(p.X, p.Y);
+        }
+
+        void Ink_LineUp(object s, MouseButtonEventArgs e)
+        {
+            if (_lineStroke == null) return;
+            Ink.ReleaseMouseCapture();
+            var a = _lineStroke.StylusPoints[0]; var b = _lineStroke.StylusPoints[1];
+            if (Math.Abs(a.X - b.X) < 1 && Math.Abs(a.Y - b.Y) < 1) Ink.Strokes.Remove(_lineStroke); // just a click
+            _lineStroke = null;
+            e.Handled = true;
+        }
+
+        // Shift: snap to 0/45/90 degrees
+        static Point SnapLine(Point a, Point b)
+        {
+            if ((Keyboard.Modifiers & ModifierKeys.Shift) == 0) return b;
+            double dx = b.X - a.X, dy = b.Y - a.Y;
+            double len = Math.Sqrt(dx * dx + dy * dy);
+            double ang = Math.Round(Math.Atan2(dy, dx) / (Math.PI / 4)) * (Math.PI / 4);
+            return new Point(a.X + len * Math.Cos(ang), a.Y + len * Math.Sin(ang));
         }
 
         void Toolbar_Drag(object s, MouseButtonEventArgs e)
@@ -148,7 +215,7 @@ namespace QuickDrawCapture
             }
         }
 
-        void Eraser_Click(object s, RoutedEventArgs e) => ApplyPen();
+        void Eraser_Click(object s, RoutedEventArgs e) { LineBtn.IsChecked = false; ApplyPen(); }
         void Undo_Click(object s, RoutedEventArgs e) => Undo();
         void Copy_Click(object s, RoutedEventArgs e) => CopyAndClose();
         void Cancel_Click(object s, RoutedEventArgs e) => Finish();
@@ -158,9 +225,10 @@ namespace QuickDrawCapture
             if (Ink.Strokes.Count > 0) Ink.Strokes.RemoveAt(Ink.Strokes.Count - 1);
         }
 
-        void CopyAndClose()
+        public void CopyAndClose()
         {
             if (_done) return;
+            BitmapSource final = null;
             try
             {
                 Toolbar.Visibility = Visibility.Hidden;
@@ -171,7 +239,7 @@ namespace QuickDrawCapture
                 var rtb = new RenderTargetBitmap(_bmp.Width, _bmp.Height, dpiX, dpiY, PixelFormats.Pbgra32);
                 rtb.Render(Canvas);
                 rtb.Freeze();
-                BitmapSource final = rtb;
+                final = rtb;
                 var crop = ComputeCrop(_bmp.Width / w);
                 if (crop.HasValue)
                 {
@@ -179,13 +247,23 @@ namespace QuickDrawCapture
                     cb.Freeze();
                     final = cb;
                 }
-                System.Windows.Clipboard.SetDataObject(new System.Windows.DataObject(System.Windows.DataFormats.Bitmap, final), true);
             }
             catch (Exception ex)
             {
-                System.Windows.MessageBox.Show("Copy failed: " + ex.Message);
+                // no dialog here: it would open hidden behind this fullscreen overlay and block everything
+                Log.Write("Render failed: " + ex);
+                App.Notify("Copy failed. Details in " + Log.PathFile);
             }
+            // close first, then fill the clipboard, so a busy clipboard can never keep the overlay on screen
+            Hide();
             Finish();
+            if (final != null) App.SetClipboardImage(final);
+        }
+
+        public void ForceClose()
+        {
+            _done = true;
+            try { Close(); } catch { }
         }
 
         // Smallest circle around all drawn points, radius + margin, cropped as a square (in physical pixels).

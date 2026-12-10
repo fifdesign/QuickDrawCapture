@@ -35,6 +35,7 @@ A small toolbar floats above the screenshot, by default on the line between the 
 |---|---|
 | 6 colored dots | Pen color: red, blue, green, yellow, white, black. The active one has a white ring. |
 | 3 round dots | Pen thickness: thin, medium, thick. |
+| Line symbol (or `L`) | Straight line: press, drag, release. Hold Shift to snap to 0/45/90 degrees. |
 | Eraser symbol | Click a stroke to remove it. Click again to switch back to the pen. |
 | Undo arrow (or `Ctrl + Z`) | Removes the last stroke. |
 | Green check | Copy and close, same as Enter. |

@@ -239,6 +239,7 @@ namespace QuickDrawCapture
                 "4.  Paste it with Ctrl+V.\n\n" +
                 "TOOLBAR\n" +
                 "Colors and thicknesses: choose the pen.\n" +
+                "Line (or key L): press, drag and release for a straight line. Hold Shift to snap to 45 degrees.\n" +
                 "Eraser: removes whole strokes you click.\n" +
                 "Undo (Ctrl+Z): removes the last stroke.\n" +
                 "Green check: copy and close, same as the confirm shortcut.\n" +
@@ -253,7 +254,7 @@ namespace QuickDrawCapture
                 "PRIVACY\n" +
                 "Screenshots are never saved to disk and nothing is sent anywhere. Only your settings are stored, in %AppData%\\QuickDrawCapture.\n\n" +
                 "ABOUT\n" +
-                "QuickDrawCapture, version 0.1\n" +
+                "QuickDrawCapture, version 0.1.1\n" +
                 "Author: fifdesign, 2026\n" +
                 "License: free for everyone. Anyone may use, copy, modify and share it (MIT License).";
             Content = new ScrollViewer
