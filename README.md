@@ -6,6 +6,12 @@ Press a shortcut, the screen you are on freezes, scribble on it, press Enter, an
 
 **Workflow:** `AltGr + F12` → draw → `Enter` → `Ctrl + V`
 
+## New in 0.3.1
+
+- **[Screenshot history](#screenshot-history):** the last 5, 10 or 20 screenshots can be copied again or edited.
+- **Straight line tool:** press `L`, hold Shift to snap the angle.
+- **Stability:** fixed crashes (they looked like freezes) caused by the on-screen display of ASUS GPU Tweak III.
+
 ## Download
 
 Get the latest build from the [Releases](../../releases) page:
@@ -40,6 +46,7 @@ A small toolbar floats above the screenshot, by default on the line between the 
 | Undo arrow (or `Ctrl + Z`) | Removes the last stroke. |
 | Green check | Copy and close, same as Enter. |
 | Red X | Close without copying. |
+| Clock (right end, or `H`) | Show your [earlier screenshots](#screenshot-history) above the toolbar. |
 
 ## Keyboard shortcuts
 
@@ -48,6 +55,21 @@ A small toolbar floats above the screenshot, by default on the line between the 
 | `AltGr + F12` | Capture the screen under the mouse (global, changeable) |
 | `Enter` or `Esc` | Copy the result to the clipboard and close (both changeable) |
 | `Ctrl + Z` | Undo the last stroke |
+| `L` | Straight line tool on or off |
+| `H` | Show or hide earlier screenshots |
+
+## Screenshot history
+
+QuickDrawCapture remembers your last screenshots, so you can paste one again or keep working on it.
+
+**On a screenshot:** press `AltGr + F12`, then click the **clock** at the right end of the toolbar (or press `H`). Your earlier screenshots appear above the toolbar, newest first. Click one to open it with its drawing still editable, change what you like, and press `Enter` to copy it. If you had already drawn on the current screenshot, it is kept in the history first.
+
+**From the tray icon:** right click, **Recent screenshots**. Click an entry to copy it straight to the clipboard, or choose **Edit** in its submenu to reopen it. **Clear list** empties the history.
+
+- A screenshot enters the history when you confirm it (`Enter`, `Esc` or the green check). The red X discards it.
+- Editing an old one replaces it and moves it to the front.
+- Choose how many to keep, **5, 10 (default) or 20**, in Settings.
+- The history lives in memory only. It is gone when you exit the program or restart the PC.
 
 ## Crop to drawing
 
@@ -78,8 +100,6 @@ Screenshots of a big monitor get huge. By default only the area around your draw
 |---|---|
 | Capture now | Same as the capture shortcut. |
 | Recent screenshots | The last 5, 10 or 20 (see Settings). Click one to copy it again, or choose **Edit** to reopen it and change the drawing. |
-
-On the screenshot itself, the clock button at the right end of the toolbar (or `H`) shows them above the toolbar. Click one to open it, then confirm to copy it.
 | Settings | Change the capture shortcut and the two confirm shortcuts, switch the crop on or off, set the crop margin in percent, choose how many earlier screenshots to keep (5, 10 or 20). |
 | Help | Short help inside the program. |
 | Exit | Quit the program completely. |
@@ -91,6 +111,7 @@ In Settings, click a field and press the new key combination. A capture shortcut
 - Windows may open the Snipping Tool with `PrintScreen`. That is why the default is `AltGr + F12`, which almost nobody uses.
 - Several monitors: the screen under the mouse pointer is captured.
 - Settings are stored in `%AppData%\QuickDrawCapture\settings.json`. Screenshots are never saved to disk or sent anywhere. Earlier screenshots are kept in memory only and are gone when you exit.
+- **Updating:** exit the running program first (tray icon, **Exit**), then replace the EXE and start it again.
 - To start with Windows, press `Win + R`, type `shell:startup`, and put a shortcut to the EXE in that folder.
 
 ## Build from source
@@ -105,4 +126,4 @@ dotnet publish .\QuickDrawCapture\QuickDrawCapture.csproj -c Release -r win-x64 
 
 MIT. Everyone may use, copy, modify and share it. See [LICENSE](LICENSE).
 
-Version 0.1, by fifdesign, 2026.
+Version 0.3.1, by fifdesign, 2026.
