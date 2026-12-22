@@ -5,6 +5,7 @@ using System.Runtime.InteropServices;
 using System.Threading;
 using System.Windows;
 using System.Windows.Interop;
+using Rectangle = System.Drawing.Rectangle;
 using System.Windows.Media.Imaging;
 using Forms = System.Windows.Forms;
 
@@ -27,6 +28,8 @@ namespace QuickDrawCapture
         [DllImport("user32.dll")] static extern bool ClipCursor(IntPtr rect);
         [DllImport("user32.dll")] static extern void keybd_event(byte vk, byte scan, uint flags, UIntPtr extra);
 
+        [DllImport("kernel32.dll")] static extern bool SetProcessMitigationPolicy(int policy, ref uint flags, IntPtr size);
+
         Mutex _mutex;
         static Forms.NotifyIcon _tray;
         HwndSource _source;
@@ -36,6 +39,11 @@ namespace QuickDrawCapture
         protected override void OnStartup(StartupEventArgs e)
         {
             base.OnStartup(e);
+            // only Microsoft-signed DLLs may load (ProcessSignaturePolicy): injected overlay DLLs crashed the app
+            uint msSignedOnly = 1;
+            SetProcessMitigationPolicy(8, ref msSignedOnly, (IntPtr)sizeof(uint));
+            // no Direct3D: GPU overlays (e.g. ASUS GPU Tweak OSD, GTIII-OSD64.dll) hook D3D apps and crashed this one
+            System.Windows.Media.RenderOptions.ProcessRenderMode = System.Windows.Interop.RenderMode.SoftwareOnly;
             bool selfTest = Array.IndexOf(e.Args, "--selftest") >= 0;
             _mutex = new Mutex(true, selfTest ? "QuickDrawCapture_SelfTest" : "QuickDrawCapture_SingleInstance", out bool created);
             if (!created) { Shutdown(); return; }
@@ -48,7 +56,7 @@ namespace QuickDrawCapture
                 ResetOverlay();
             };
             AppDomain.CurrentDomain.UnhandledException += (s, a) => Log.Write("Fatal error: " + a.ExceptionObject);
-            Log.Write("Started, version 0.1.1");
+            Log.Write("Started, version 0.3.1");
 
             // Hidden message window for the global hotkey: AltGr+F12 == Ctrl+Alt+F12
             var p = new HwndSourceParameters("QDCHotkey") { Width = 0, Height = 0, WindowStyle = 0 };
@@ -66,6 +74,7 @@ namespace QuickDrawCapture
             };
             var menu = new Forms.ContextMenuStrip();
             menu.Items.Add("Capture now", null, (s, a) => Capture());
+            menu.Items.Add(BuildRecentMenu(menu));
             menu.Items.Add("Settings", null, (s, a) => OpenSettings());
             menu.Items.Add("Help", null, (s, a) => OpenHelp());
             menu.Items.Add("Exit", null, (s, a) => Shutdown());
@@ -81,14 +90,52 @@ namespace QuickDrawCapture
                 {
                     step++;
                     if (step == 1) Capture();
+                    else if (step == 2)
+                    {
+                        var pts = new System.Windows.Input.StylusPointCollection { new System.Windows.Input.StylusPoint(300, 300), new System.Windows.Input.StylusPoint(500, 420) };
+                        _overlay?.AddStroke(new System.Windows.Ink.Stroke(pts));
+                    }
                     else if (step == 3) { if (_overlay != null) _overlay.CopyAndClose(); else Log.Write("Self-test: no overlay open"); }
-                    else if (step == 5) { timer.Stop(); Log.Write("Self-test end, clipboard has image: " + Clipboard.ContainsImage()); Shutdown(); }
+                    else if (step == 6)
+                    {
+                        Log.Write($"Self-test history: {History.Items.Count} entry, {(History.Items.Count > 0 ? History.Items[0].Width + "x" + History.Items[0].Height : "-")}");
+                        if (History.Items.Count > 0) { CopyFromHistory(History.Items[0]); Edit(History.Items[0]); }
+                    }
+                    else if (step == 8) { if (_overlay != null) _overlay.CopyAndClose(); else Log.Write("Self-test: edit did not open"); }
+                    else if (step == 10) Capture();
+                    else if (step == 11) _overlay?.ShowHistory(true);
+                    else if (step == 13)
+                    {
+                        if (_overlay != null) { Snapshot(_overlay); _overlay.OpenEarlier?.Invoke(History.Items[0]); }
+                    }
+                    else if (step == 15) { if (_overlay != null) _overlay.CopyAndClose(); else Log.Write("Self-test: earlier shot did not open"); }
+                    else if (step == 17)
+                    {
+                        timer.Stop();
+                        var h = History.Items.Count > 0 ? History.Items[0] : null;
+                        Log.Write($"Self-test end, clipboard has image: {Clipboard.ContainsImage()}, history {History.Items.Count}, strokes {h?.Strokes.Count}, {h?.Width}x{h?.Height}");
+                        Shutdown();
+                    }
                 };
                 timer.Start();
                 return;
             }
             if (!ok)
                 _tray.ShowBalloonTip(4000, "QuickDrawCapture", _settings + " is already used by another program. Change it in Settings.", Forms.ToolTipIcon.Warning);
+        }
+
+        // self-test only: save what the overlay shows, to check the layout
+        static void Snapshot(Window w)
+        {
+            var path = Environment.GetEnvironmentVariable("QDC_SNAPSHOT");
+            if (string.IsNullOrEmpty(path)) return;
+            var root = (FrameworkElement)w.Content;
+            root.UpdateLayout();
+            var rtb = new RenderTargetBitmap((int)root.ActualWidth, (int)root.ActualHeight, 96, 96, System.Windows.Media.PixelFormats.Pbgra32);
+            rtb.Render(root);
+            var enc = new PngBitmapEncoder();
+            enc.Frames.Add(BitmapFrame.Create(rtb));
+            using (var f = System.IO.File.Create(path)) enc.Save(f);
         }
 
         public static void Notify(string text)
@@ -129,6 +176,7 @@ namespace QuickDrawCapture
             {
                 _settings = result;
                 _settings.Save();
+                History.Trim();
                 UpdateTrayText(true);
             }
             else
@@ -166,7 +214,7 @@ namespace QuickDrawCapture
             try
             {
                 var sw = Stopwatch.StartNew();
-                _previous = GetForegroundWindow();
+                var previous = GetForegroundWindow();
                 ClipCursor(IntPtr.Zero); // games often lock the mouse to their window
                 var screen = Forms.Screen.FromPoint(Forms.Cursor.Position);
                 var b = screen.Bounds; // physical pixels (per-monitor DPI aware)
@@ -175,30 +223,120 @@ namespace QuickDrawCapture
                     g.CopyFromScreen(b.X, b.Y, 0, 0, b.Size, CopyPixelOperation.SourceCopy);
                 long tCapture = sw.ElapsedMilliseconds;
 
-                var shot = bmp;
-                _overlay = new OverlayWindow(shot, b);
-                _overlay.Closed += (s, a) =>
-                {
-                    UnregisterConfirmKeys();
-                    _overlay = null;
-                    shot.Dispose();
-                    if (_previous != IntPtr.Zero) SetForegroundWindow(_previous);
-                };
-                _overlay.Show();
-                var h = new WindowInteropHelper(_overlay).Handle;
-                ForceForeground(h);
-                _overlay.Activate();
-                _overlay.Focus();
-                RegisterConfirmKeys();
+                var h = ShowOverlay(bmp, b, previous, null);
                 Log.Write($"Capture {b.Width}x{b.Height} at {b.X},{b.Y}: screenshot {tCapture} ms, overlay {sw.ElapsedMilliseconds} ms, foreground ok={GetForegroundWindow() == h}");
             }
-            catch (Exception ex)
+            catch (Exception ex) { Failed("Capture", ex, bmp); }
+        }
+
+        // open an older screenshot again, with its drawing still editable
+        void Edit(HistoryEntry entry, IntPtr returnTo = default)
+        {
+            if (_overlay != null) { ForceForeground(new WindowInteropHelper(_overlay).Handle); return; }
+            Bitmap bmp = null;
+            try
             {
-                Log.Write("Capture failed: " + ex);
-                if (_overlay == null) bmp?.Dispose();
-                ResetOverlay();
-                Notify("Capture failed: " + ex.GetType().Name + ": " + ex.Message);
+                var previous = returnTo != IntPtr.Zero ? returnTo : GetForegroundWindow();
+                ClipCursor(IntPtr.Zero);
+                // same monitor as before; if it is gone, the one under the mouse
+                var b = Forms.Screen.FromPoint(Forms.Cursor.Position).Bounds;
+                foreach (var s in Forms.Screen.AllScreens)
+                    if (s.Bounds == entry.Bounds) b = entry.Bounds;
+
+                var src = new FormatConvertedBitmap(entry.Shot, System.Windows.Media.PixelFormats.Pbgra32, null, 0);
+                bmp = new Bitmap(src.PixelWidth, src.PixelHeight, System.Drawing.Imaging.PixelFormat.Format32bppPArgb);
+                var data = bmp.LockBits(new Rectangle(0, 0, bmp.Width, bmp.Height),
+                    System.Drawing.Imaging.ImageLockMode.WriteOnly, bmp.PixelFormat);
+                try { src.CopyPixels(Int32Rect.Empty, data.Scan0, data.Stride * data.Height, data.Stride); }
+                finally { bmp.UnlockBits(data); }
+
+                ShowOverlay(bmp, b, previous, entry);
             }
+            catch (Exception ex) { Failed("Edit", ex, bmp); }
+        }
+
+        IntPtr ShowOverlay(Bitmap shot, Rectangle bounds, IntPtr previous, HistoryEntry editing)
+        {
+            _previous = previous;
+            _overlay = new OverlayWindow(shot, bounds);
+            if (editing != null) _overlay.Restore(editing.Strokes, editing.CanvasSize);
+            _overlay.Confirmed = (result, original, strokes, size) =>
+            {
+                try
+                {
+                    History.Add(new HistoryEntry(result, original) { Bounds = bounds, Strokes = strokes, CanvasSize = size }, editing);
+                }
+                catch (Exception ex) { Log.Write("History failed: " + ex.Message); }
+            };
+            var overlay = _overlay;
+            _overlay.OpenEarlier = picked => Dispatcher.BeginInvoke(new Action(() =>
+            {
+                if (_overlay != overlay) return;
+                overlay.KeepDrawing();
+                var back = _previous;
+                _previous = IntPtr.Zero; // no focus jump between the two overlays
+                overlay.ForceClose();
+                Edit(picked, back);
+            }));
+            _overlay.Closed += (s, a) =>
+            {
+                UnregisterConfirmKeys();
+                _overlay = null;
+                shot.Dispose();
+                if (_previous != IntPtr.Zero) SetForegroundWindow(_previous);
+            };
+            _overlay.Show();
+            var h = new WindowInteropHelper(_overlay).Handle;
+            ForceForeground(h);
+            _overlay.Activate();
+            _overlay.Focus();
+            RegisterConfirmKeys();
+            return h;
+        }
+
+        void Failed(string what, Exception ex, Bitmap bmp)
+        {
+            Log.Write(what + " failed: " + ex);
+            if (_overlay == null) bmp?.Dispose();
+            ResetOverlay();
+            Notify(what + " failed: " + ex.GetType().Name + ": " + ex.Message);
+        }
+
+        // tray submenu with the last screenshots, rebuilt every time it opens
+        Forms.ToolStripMenuItem BuildRecentMenu(Forms.ContextMenuStrip menu)
+        {
+            var recent = new Forms.ToolStripMenuItem("Recent screenshots");
+            ((Forms.ToolStripDropDownMenu)recent.DropDown).ImageScalingSize = new System.Drawing.Size(96, 64);
+            recent.DropDownItems.Add("(none yet)").Enabled = false;
+            recent.DropDownOpening += (s, a) =>
+            {
+                recent.DropDownItems.Clear();
+                // smaller pictures for a long list, so it fits on the screen
+                ((Forms.ToolStripDropDownMenu)recent.DropDown).ImageScalingSize =
+                    History.Items.Count > 10 ? new System.Drawing.Size(60, 40) : new System.Drawing.Size(96, 64);
+                if (History.Items.Count == 0) { recent.DropDownItems.Add("(none yet)").Enabled = false; return; }
+                foreach (var entry in History.Items)
+                {
+                    var e = entry;
+                    var item = new Forms.ToolStripMenuItem($"{e.Time:HH:mm:ss}    {e.Width} x {e.Height}", e.Thumbnail);
+                    item.ImageScaling = Forms.ToolStripItemImageScaling.SizeToFit;
+                    // click on the picture = copy; the submenu offers copy or edit
+                    item.Click += (x, y) => { menu.Close(); CopyFromHistory(e); };
+                    item.DropDownItems.Add("Copy to clipboard", null, (x, y) => CopyFromHistory(e));
+                    item.DropDownItems.Add("Edit", null, (x, y) => Dispatcher.BeginInvoke(new Action(() => Edit(e)),
+                        System.Windows.Threading.DispatcherPriority.ApplicationIdle));
+                    recent.DropDownItems.Add(item);
+                }
+                recent.DropDownItems.Add(new Forms.ToolStripSeparator());
+                recent.DropDownItems.Add("Clear list", null, (x, y) => History.Items.Clear());
+            };
+            return recent;
+        }
+
+        void CopyFromHistory(HistoryEntry entry)
+        {
+            try { SetClipboardImage(entry.Result); }
+            catch (Exception ex) { Log.Write("Copy from history failed: " + ex); Notify("Could not copy this screenshot."); }
         }
 
         void RegisterConfirmKeys()

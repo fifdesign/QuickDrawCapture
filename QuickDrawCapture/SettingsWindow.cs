@@ -27,6 +27,9 @@ namespace QuickDrawCapture
         public bool CropEnabled { get; set; } = true;
         public double CropMarginPercent { get; set; } = 30;
 
+        // how many earlier screenshots are kept in memory: 5, 10 or 20
+        public int HistorySize { get; set; } = 10;
+
         static string PathFile => System.IO.Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "QuickDrawCapture", "settings.json");
 
@@ -155,6 +158,21 @@ namespace QuickDrawCapture
             marginRow.Children.Add(new TextBlock { Text = "%", VerticalAlignment = VerticalAlignment.Center });
             panel.Children.Add(marginRow);
 
+            panel.Children.Add(new TextBlock { Text = "Earlier screenshots to keep", FontSize = 13, FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 16, 0, 0) });
+            var historyRow = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 6, 0, 0) };
+            foreach (int n in new[] { 5, 10, 20 })
+            {
+                int size = n;
+                var option = new RadioButton
+                {
+                    Content = size.ToString(), GroupName = "history", IsChecked = _pending.HistorySize == size,
+                    Foreground = Brushes.White, Margin = new Thickness(0, 0, 20, 0), VerticalContentAlignment = VerticalAlignment.Center
+                };
+                option.Checked += (s, e) => _pending.HistorySize = size;
+                historyRow.Children.Add(option);
+            }
+            panel.Children.Add(historyRow);
+
             var row = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 18, 0, 0) };
             var save = RoundButton("Save", "#168BFF", "#3AA0FF", "#0F6FD0");
             save.Margin = new Thickness(0, 0, 8, 0);
@@ -246,15 +264,17 @@ namespace QuickDrawCapture
                 "Red X: close without copying.\n\n" +
                 "TRAY ICON (right click)\n" +
                 "Capture now: same as the capture shortcut.\n" +
+                "Recent screenshots: the last 5, 10 or 20 (see Settings). Click one to copy it again, or choose Edit to change its drawing.\n" +
+                "On the screenshot itself, the clock button (H) shows them above the toolbar.\n" +
                 "Settings: change the capture and confirm shortcuts, switch the crop on or off, and set its margin in percent.\n" +
                 "Help: this page.\n" +
                 "Exit: quit the program. It keeps running in the background otherwise.\n\n" +
                 "CROP TO DRAWING\n" +
                 "The program finds the smallest circle that contains everything you drew, adds a margin (30% of the radius by default) and copies the square around that circle. A bigger margin shows more of the surroundings.\n\n" +
                 "PRIVACY\n" +
-                "Screenshots are never saved to disk and nothing is sent anywhere. Only your settings are stored, in %AppData%\\QuickDrawCapture.\n\n" +
+                "Screenshots are never saved to disk and nothing is sent anywhere. Earlier screenshots are kept in memory only and are gone when you exit. Only your settings are stored, in %AppData%\\QuickDrawCapture.\n\n" +
                 "ABOUT\n" +
-                "QuickDrawCapture, version 0.1.1\n" +
+                "QuickDrawCapture, version 0.3.1\n" +
                 "Author: fifdesign, 2026\n" +
                 "License: free for everyone. Anyone may use, copy, modify and share it (MIT License).";
             Content = new ScrollViewer

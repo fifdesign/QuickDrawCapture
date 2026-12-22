@@ -30,6 +30,83 @@ namespace QuickDrawCapture
         readonly List<Border> _sizeButtons = new List<Border>();
         int _color = 0, _size = 1;
         bool _done;
+        StrokeCollection _restore;
+        Size _restoreSize;
+
+        // raised after a confirmed copy: picture, untouched screenshot, drawing, drawing size
+        public Action<BitmapSource, BitmapSource, StrokeCollection, Size> Confirmed;
+
+        // re-open an older drawing for editing (call before Show)
+        public void Restore(StrokeCollection strokes, Size canvasSize)
+        {
+            _restore = strokes.Clone();
+            _restoreSize = canvasSize;
+        }
+
+        public void AddStroke(Stroke s) => Ink.Strokes.Add(s);
+
+        // the user picked an earlier screenshot in the panel
+        public Action<HistoryEntry> OpenEarlier;
+        bool _changed; // drawing differs from what was opened
+
+        public void ShowHistory(bool show)
+        {
+            HistoryBtn.IsChecked = show;
+            if (!show) { HistoryPanel.Visibility = Visibility.Collapsed; return; }
+
+            HistoryItems.Children.Clear();
+            if (History.Items.Count == 0)
+                HistoryItems.Children.Add(new TextBlock { Text = "No earlier screenshots yet", Foreground = System.Windows.Media.Brushes.White, Margin = new Thickness(8) });
+            // at most two rows (five per row, ten for a long list), as large as the monitor allows
+            int perRow = History.Items.Count > 10 ? 10 : 5;
+            double cell = Math.Min(260, (ActualWidth - 80) / perRow - 16);
+            foreach (var entry in History.Items)
+            {
+                var e = entry;
+                var pic = new StackPanel();
+                pic.Children.Add(new System.Windows.Controls.Image { Source = e.Preview, Width = cell, Height = cell * 0.65, Stretch = Stretch.Uniform });
+                pic.Children.Add(new TextBlock
+                {
+                    Text = e.Time.ToString("HH:mm:ss") + "   " + e.Width + " x " + e.Height,
+                    Foreground = System.Windows.Media.Brushes.White, FontSize = 12,
+                    HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 4, 0, 0)
+                });
+                var b = new Button
+                {
+                    Content = pic, Margin = new Thickness(2), Padding = new Thickness(0), Cursor = Cursors.Hand,
+                    Template = (ControlTemplate)Resources["ThumbBtn"], ToolTip = "Open and edit - Enter copies it"
+                };
+                b.Click += (s, a) => OpenEarlier?.Invoke(e);
+                HistoryItems.Children.Add(b);
+            }
+            HistoryItems.MaxWidth = perRow * (cell + 16);
+            HistoryPanel.Visibility = Visibility.Visible;
+            PlaceHistory();
+        }
+
+        // centred, just above the toolbar (below it if there is no room)
+        void PlaceHistory()
+        {
+            HistoryPanel.Margin = new Thickness(0);
+            HistoryPanel.UpdateLayout();
+            double w = HistoryPanel.ActualWidth, h = HistoryPanel.ActualHeight;
+            double x = Toolbar.Margin.Left + Toolbar.ActualWidth / 2 - w / 2;
+            x = Math.Max(10, Math.Min(ActualWidth - w - 10, x));
+            double y = Toolbar.Margin.Top - h - 10;
+            if (y < 10) y = Toolbar.Margin.Top + Toolbar.ActualHeight + 10;
+            HistoryPanel.Margin = new Thickness(x, y, 0, 0);
+        }
+
+        // keep the current drawing in the history before another screenshot replaces it
+        public void KeepDrawing()
+        {
+            if (!_changed || Ink.Strokes.Count == 0) return;
+            var final = Render();
+            if (final != null)
+                Confirmed?.Invoke(final, (BitmapSource)Shot.Source, Ink.Strokes.Clone(), new Size(Canvas.ActualWidth, Canvas.ActualHeight));
+        }
+
+        void History_Click(object s, RoutedEventArgs e) => ShowHistory(HistoryBtn.IsChecked == true);
 
         public OverlayWindow(Bitmap bmp, System.Drawing.Rectangle bounds)
         {
@@ -50,6 +127,8 @@ namespace QuickDrawCapture
             finally { bmp.UnlockBits(data); }
 
             BuildToolbar();
+            Ink.Strokes.StrokesChanged += (s, e) => _changed = true;
+            Ink.PreviewMouseDown += (s, e) => { if (HistoryPanel.Visibility == Visibility.Visible) ShowHistory(false); };
             ApplyPen();
 
             SourceInitialized += (s, e) =>
@@ -82,6 +161,7 @@ namespace QuickDrawCapture
                 double x = (ActualWidth - Toolbar.ActualWidth) / 2;
                 double y = ActualHeight * 2 / 3 - Toolbar.ActualHeight / 2;
                 Toolbar.Margin = new Thickness(x, y, 0, 0);
+                ApplyRestore();
             };
         }
 
@@ -145,6 +225,8 @@ namespace QuickDrawCapture
             { CopyAndClose(); e.Handled = true; }
             else if (e.Key == Key.Z && Keyboard.Modifiers == ModifierKeys.Control)
             { Undo(); e.Handled = true; }
+            else if (e.Key == Key.H && Keyboard.Modifiers == ModifierKeys.None)
+            { ShowHistory(HistoryPanel.Visibility != Visibility.Visible); e.Handled = true; }
             else if (e.Key == Key.L && Keyboard.Modifiers == ModifierKeys.None)
             { LineBtn.IsChecked = LineBtn.IsChecked != true; EraserBtn.IsChecked = false; ApplyPen(); e.Handled = true; }
         }
@@ -209,6 +291,7 @@ namespace QuickDrawCapture
                 {
                     var p = ev.GetPosition(this);
                     Toolbar.Margin = new Thickness(m.Left + p.X - start.X, m.Top + p.Y - start.Y, 0, 0);
+                    if (HistoryPanel.Visibility == Visibility.Visible) PlaceHistory();
                 };
                 up = (a, ev) => { Toolbar.ReleaseMouseCapture(); Toolbar.MouseMove -= move; Toolbar.MouseLeftButtonUp -= up; };
                 Toolbar.MouseMove += move; Toolbar.MouseLeftButtonUp += up;
@@ -225,13 +308,41 @@ namespace QuickDrawCapture
             if (Ink.Strokes.Count > 0) Ink.Strokes.RemoveAt(Ink.Strokes.Count - 1);
         }
 
+        void ApplyRestore()
+        {
+            if (_restore == null) return;
+            if (_restoreSize.Width > 0 && Canvas.ActualWidth > 0)
+            {
+                var m = Matrix.Identity;
+                m.Scale(Canvas.ActualWidth / _restoreSize.Width, Canvas.ActualHeight / _restoreSize.Height);
+                if (!m.IsIdentity) _restore.Transform(m, false);
+            }
+            Ink.Strokes.Add(_restore);
+            _restore = null;
+            _changed = false;
+        }
+
         public void CopyAndClose()
         {
             if (_done) return;
-            BitmapSource final = null;
+            HistoryPanel.Visibility = Visibility.Collapsed;
+            Toolbar.Visibility = Visibility.Hidden;
+            var final = Render();
+            // close first, then fill the clipboard, so a busy clipboard can never keep the overlay on screen
+            var strokes = Ink.Strokes.Clone();
+            var size = new Size(Canvas.ActualWidth, Canvas.ActualHeight);
+            Hide();
+            Finish();
+            if (final == null) return;
+            App.SetClipboardImage(final);
+            Confirmed?.Invoke(final, (BitmapSource)Shot.Source, strokes, size);
+        }
+
+        // the screenshot with the drawing, cropped as set in Settings
+        BitmapSource Render()
+        {
             try
             {
-                Toolbar.Visibility = Visibility.Hidden;
                 Canvas.UpdateLayout();
                 double w = Canvas.ActualWidth, h = Canvas.ActualHeight;
                 // render at exact physical size of the captured monitor
@@ -239,25 +350,19 @@ namespace QuickDrawCapture
                 var rtb = new RenderTargetBitmap(_bmp.Width, _bmp.Height, dpiX, dpiY, PixelFormats.Pbgra32);
                 rtb.Render(Canvas);
                 rtb.Freeze();
-                final = rtb;
                 var crop = ComputeCrop(_bmp.Width / w);
-                if (crop.HasValue)
-                {
-                    var cb = new CroppedBitmap(rtb, crop.Value);
-                    cb.Freeze();
-                    final = cb;
-                }
+                if (!crop.HasValue) return rtb;
+                var cb = new CroppedBitmap(rtb, crop.Value);
+                cb.Freeze();
+                return cb;
             }
             catch (Exception ex)
             {
                 // no dialog here: it would open hidden behind this fullscreen overlay and block everything
                 Log.Write("Render failed: " + ex);
                 App.Notify("Copy failed. Details in " + Log.PathFile);
+                return null;
             }
-            // close first, then fill the clipboard, so a busy clipboard can never keep the overlay on screen
-            Hide();
-            Finish();
-            if (final != null) App.SetClipboardImage(final);
         }
 
         public void ForceClose()

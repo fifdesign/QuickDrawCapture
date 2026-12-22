@@ -31,6 +31,17 @@
                 </Trigger>
             </ControlTemplate.Triggers>
         </ControlTemplate>
+        <ControlTemplate x:Key="ThumbBtn" TargetType="ButtonBase">
+            <Border x:Name="Bd" Background="Transparent" BorderThickness="2" BorderBrush="Transparent" CornerRadius="6" Padding="6">
+                <ContentPresenter/>
+            </Border>
+            <ControlTemplate.Triggers>
+                <Trigger Property="IsMouseOver" Value="True">
+                    <Setter TargetName="Bd" Property="Background" Value="#33FFFFFF"/>
+                    <Setter TargetName="Bd" Property="BorderBrush" Value="White"/>
+                </Trigger>
+            </ControlTemplate.Triggers>
+        </ControlTemplate>
         <Style x:Key="IconStyle" TargetType="ButtonBase">
             <Setter Property="Template" Value="{StaticResource IconBtn}"/>
             <Setter Property="FontFamily" Value="Segoe Fluent Icons, Segoe MDL2 Assets"/>
@@ -63,7 +74,15 @@
                 <Button Style="{StaticResource IconStyle}" Content="&#xE7A7;" Click="Undo_Click" ToolTip="Undo (Ctrl+Z)"/>
                 <Button Style="{StaticResource IconStyle}" Content="&#xE73E;" Foreground="#16B96B" Click="Copy_Click" ToolTip="Copy and close (Esc)"/>
                 <Button Style="{StaticResource IconStyle}" Content="&#xE711;" Foreground="#FF6060" Click="Cancel_Click" ToolTip="Close without copying"/>
+                <Rectangle Width="1" Fill="#666" Margin="6,2"/>
+                <ToggleButton x:Name="HistoryBtn" Style="{StaticResource IconStyle}" Template="{StaticResource IconToggle}" Content="&#xE81C;" Click="History_Click" ToolTip="Earlier screenshots (H)"/>
             </StackPanel>
+        </Border>
+
+        <!-- earlier screenshots, shown above the toolbar -->
+        <Border x:Name="HistoryPanel" Visibility="Collapsed" HorizontalAlignment="Left" VerticalAlignment="Top"
+                Background="#F2202124" CornerRadius="10" Padding="8">
+            <WrapPanel x:Name="HistoryItems"/>
         </Border>
     </Grid>
 </Window>

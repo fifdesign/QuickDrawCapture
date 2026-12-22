@@ -77,7 +77,10 @@ Screenshots of a big monitor get huge. By default only the area around your draw
 | Entry | What it does |
 |---|---|
 | Capture now | Same as the capture shortcut. |
-| Settings | Change the capture shortcut and the two confirm shortcuts, switch the crop on or off, set the crop margin in percent. |
+| Recent screenshots | The last 5, 10 or 20 (see Settings). Click one to copy it again, or choose **Edit** to reopen it and change the drawing. |
+
+On the screenshot itself, the clock button at the right end of the toolbar (or `H`) shows them above the toolbar. Click one to open it, then confirm to copy it.
+| Settings | Change the capture shortcut and the two confirm shortcuts, switch the crop on or off, set the crop margin in percent, choose how many earlier screenshots to keep (5, 10 or 20). |
 | Help | Short help inside the program. |
 | Exit | Quit the program completely. |
 
@@ -87,7 +90,7 @@ In Settings, click a field and press the new key combination. A capture shortcut
 
 - Windows may open the Snipping Tool with `PrintScreen`. That is why the default is `AltGr + F12`, which almost nobody uses.
 - Several monitors: the screen under the mouse pointer is captured.
-- Settings are stored in `%AppData%\QuickDrawCapture\settings.json`. Screenshots are never saved to disk or sent anywhere.
+- Settings are stored in `%AppData%\QuickDrawCapture\settings.json`. Screenshots are never saved to disk or sent anywhere. Earlier screenshots are kept in memory only and are gone when you exit.
 - To start with Windows, press `Win + R`, type `shell:startup`, and put a shortcut to the EXE in that folder.
 
 ## Build from source
